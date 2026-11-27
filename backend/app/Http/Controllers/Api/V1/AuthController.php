@@ -16,6 +16,7 @@ use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -25,21 +26,25 @@ class AuthController extends Controller
 {
     public function register(RegisterRequest $request): JsonResponse
     {
-        $user = User::create([
-            'first_name' => $request->string('first_name')->toString(),
-            'last_name' => $request->string('last_name')->toString(),
-            'email' => $request->string('email')->toString(),
-            'phone' => $request->input('phone'),
-            'role' => UserRole::Client,
-            'password' => $request->string('password')->toString(),
-        ]);
+        $user = DB::transaction(function () use ($request) {
+            $user = User::create([
+                'first_name' => $request->string('first_name')->toString(),
+                'last_name' => $request->string('last_name')->toString(),
+                'email' => $request->string('email')->toString(),
+                'phone' => $request->input('phone'),
+                'role' => UserRole::Client,
+                'password' => $request->string('password')->toString(),
+            ]);
 
-        Client::create([
-            'user_id' => $user->id,
-            'name' => $user->full_name,
-            'email' => $user->email,
-            'phone' => $user->phone,
-        ]);
+            Client::create([
+                'user_id' => $user->id,
+                'name' => $user->full_name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+            ]);
+
+            return $user;
+        });
 
         $deviceName = $request->string('device_name')->toString() ?: 'api-client';
         $token = $user->createToken($deviceName)->plainTextToken;

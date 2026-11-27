@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AuthPageShell from '@/components/auth/AuthPageShell.vue'
+import { getErrorMessage, getValidationErrors } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
@@ -16,8 +17,30 @@ const email = ref('')
 const phone = ref('')
 const password = ref('')
 const passwordConfirmation = ref('')
+const submitting = ref(false)
+const formError = ref<string | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
+
+const passwordError = computed(() => {
+  const message = fieldErrors.value.password
+  if (!message || message === 'As passwords não coincidem.') return ''
+  return message
+})
+
+const passwordConfirmationError = computed(() => {
+  if (fieldErrors.value.password === 'As passwords não coincidem.') {
+    return fieldErrors.value.password
+  }
+  return fieldErrors.value.password_confirmation ?? ''
+})
 
 async function submit() {
+  if (submitting.value) return
+
+  submitting.value = true
+  formError.value = null
+  fieldErrors.value = {}
+
   try {
     const user = await auth.register({
       first_name: firstName.value,
@@ -30,8 +53,13 @@ async function submit() {
     ui.success('Conta criada com sucesso.')
     const redirect = (route.query.redirect as string) || auth.homeRouteForRole(user.role)
     await router.push(redirect)
-  } catch {
-    ui.error(auth.error ?? 'Não foi possível criar a conta.')
+  } catch (err) {
+    fieldErrors.value = getValidationErrors(err)
+    if (Object.keys(fieldErrors.value).length === 0) {
+      formError.value = getErrorMessage(err, 'Não foi possível criar a conta.')
+    }
+  } finally {
+    submitting.value = false
   }
 }
 </script>
@@ -46,7 +74,9 @@ async function submit() {
     header-icon="fas fa-user-plus"
     card-max-width="500px"
   >
-    <form @submit.prevent="submit">
+    <form novalidate @submit.prevent="submit">
+      <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
+
       <div class="auth-field-grid">
         <div class="mb-3">
           <label for="register-first-name" class="form-label">
@@ -58,10 +88,11 @@ async function submit() {
             v-model="firstName"
             type="text"
             class="form-control"
+            :class="{ 'is-invalid': fieldErrors.first_name }"
             placeholder="O seu nome"
-            required
             autocomplete="given-name"
           />
+          <div v-if="fieldErrors.first_name" class="invalid-feedback">{{ fieldErrors.first_name }}</div>
         </div>
         <div class="mb-3">
           <label for="register-last-name" class="form-label">
@@ -73,10 +104,11 @@ async function submit() {
             v-model="lastName"
             type="text"
             class="form-control"
+            :class="{ 'is-invalid': fieldErrors.last_name }"
             placeholder="O seu apelido"
-            required
             autocomplete="family-name"
           />
+          <div v-if="fieldErrors.last_name" class="invalid-feedback">{{ fieldErrors.last_name }}</div>
         </div>
       </div>
 
@@ -90,11 +122,12 @@ async function submit() {
           v-model="email"
           type="email"
           class="form-control"
+          :class="{ 'is-invalid': fieldErrors.email }"
           placeholder="O seu email"
-          required
           autocomplete="email"
         />
-        <div class="form-text">Usaremos este email para confirmar os seus agendamentos.</div>
+        <div v-if="fieldErrors.email" class="invalid-feedback">{{ fieldErrors.email }}</div>
+        <div v-else class="form-text">Usaremos este email para confirmar os seus agendamentos.</div>
       </div>
 
       <div class="mb-3">
@@ -107,9 +140,11 @@ async function submit() {
           v-model="phone"
           type="tel"
           class="form-control"
+          :class="{ 'is-invalid': fieldErrors.phone }"
           placeholder="Telemóvel"
           autocomplete="tel"
         />
+        <div v-if="fieldErrors.phone" class="invalid-feedback">{{ fieldErrors.phone }}</div>
       </div>
 
       <div class="mb-3">
@@ -122,10 +157,11 @@ async function submit() {
           v-model="password"
           type="password"
           class="form-control"
+          :class="{ 'is-invalid': passwordError }"
           placeholder="Mínimo 8 caracteres"
-          required
           autocomplete="new-password"
         />
+        <div v-if="passwordError" class="invalid-feedback">{{ passwordError }}</div>
       </div>
 
       <div class="mb-3">
@@ -138,16 +174,17 @@ async function submit() {
           v-model="passwordConfirmation"
           type="password"
           class="form-control"
+          :class="{ 'is-invalid': passwordConfirmationError }"
           placeholder="Repita a password"
-          required
           autocomplete="new-password"
         />
+        <div v-if="passwordConfirmationError" class="invalid-feedback">{{ passwordConfirmationError }}</div>
       </div>
 
       <div class="d-grid gap-2 mb-3">
-        <button type="submit" class="btn btn-primary btn-lg" :disabled="auth.loading">
+        <button type="submit" class="btn btn-primary btn-lg" :disabled="submitting || auth.loading">
           <span
-            v-if="auth.loading"
+            v-if="submitting || auth.loading"
             class="spinner-border spinner-border-sm me-2"
             role="status"
             aria-hidden="true"
